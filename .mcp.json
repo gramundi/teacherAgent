@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "web-fetch": {
+      "command": "uvx",
+      "args": ["mcp-server-fetch"]
+    },
+    "lessons-db": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--system-certs", "--with", "mcp[cli]<2", "mcp-server-sqlite", "--db-path", "C:\\SWLAB\\AILab\\C++Instructor\\data\\lessons.db"]
+    }
+  }
+}
