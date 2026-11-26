@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>C++ Instructor</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="page">
+      <header class="header">
+        <span class="brand">C++ Instructor</span>
+        <span class="badge">UI prototype</span>
+      </header>
+
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">YOUR LEARNING COMPANION</p>
+        <h1 id="page-title">What would you like to learn?</h1>
+        <p>Explore C++ concepts at your own pace, one lesson at a time.</p>
+      </section>
+
+      <section class="card" aria-labelledby="search-title">
+        <h2 id="search-title">Find a lesson</h2>
+        <p>Enter a topic such as loops, vectors or classes.</p>
+        <form id="lesson-form">
+          <label for="topic">C++ topic</label>
+          <div class="search-row">
+            <input id="topic" name="topic" type="text" placeholder="e.g. while loops" required>
+            <button type="submit">Search lessons</button>
+          </div>
+        </form>
+        <p id="status" class="status" role="status" aria-live="polite">
+          Prototype only: lesson search is not connected yet.
+        </p>
+      </section>
+
+      <aside class="note">
+        <h2>Coming next</h2>
+        <p>Search saved lessons, then request a new lesson when one is not available.</p>
+        <p>New lessons will be saved only after your approval.</p>
+      </aside>
+    </main>
+  </body>
+</html>
