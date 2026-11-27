@@ -19,13 +19,10 @@ This step does not search the lesson database, verify sources, or save lessons. 
 
 The original terminal-only example remains available with `npm.cmd run proof`. Run the local tests with `npm.cmd test`.
 
-## Build the container image with GitHub Actions
+## Build and deploy with GitHub Actions
 
-The manually triggered workflow in `.github/workflows/publish-image.yml` builds a Linux amd64 image and publishes it to GitHub Container Registry. It uses the workflow's `GITHUB_TOKEN`, not the Copilot token. The image includes the application and its production dependencies; it does not include local credentials or runtime data.
+The workflow in `.github/workflows/publish-image.yml` tests the application, builds a Linux amd64 image, publishes it to GitHub Container Registry, and updates the existing Azure Container App on pushes to `main`. It uses the workflow's `GITHUB_TOKEN` to publish the image and OIDC to sign in to Azure, not the Copilot token. The image includes the application and its production dependencies; it does not include local credentials or runtime data.
 
-1. Review and commit the application files, `Dockerfile`, `.dockerignore`, and the workflow, then push them to GitHub. Do not commit credentials. The workflow must exist on the repository's default branch before it can be run manually.
-2. In GitHub, open **Actions > Build and publish application image > Run workflow** and select the branch containing the application changes.
-3. Check that the run succeeds and copy the image name from its summary. The tag is the source commit SHA.
-4. A newly published package is private by default. To use it as the planned public image, open the package's settings and change its visibility to public. Anyone can download a public image and inspect its contents.
+Before pushing this workflow, complete the one-time Azure and GitHub setup in the [infrastructure guide](infra/README.md#automatic-deployment-with-github-actions). Then review and push changes to `main`; check the run under **Actions > Build and deploy application**. The workflow can also be run manually from `main`. Its summary includes the image tag, which is the source commit SHA.
 
-This only builds and publishes the image; it does not update Azure or expose the Copilot secret. The Linux runtime and a real Copilot request still need to be tested after deployment. See [GitHub's image publishing guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images) and [container registry documentation](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+The Container App's existing settings and Copilot secret remain in Azure. The workflow does not test a real Copilot request; verify it from the allowed network after deployment. Public images can be downloaded and inspected by anyone. See [GitHub's image publishing guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images) and [container registry documentation](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
