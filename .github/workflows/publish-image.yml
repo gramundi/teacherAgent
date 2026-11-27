@@ -75,10 +75,22 @@ jobs:
 
       - name: Deploy image
         run: |
+          fqdn="$(az containerapp show \
+            --name cpp-instructor --resource-group rg-teacher-assistant-01 \
+            --query properties.configuration.ingress.fqdn --output tsv)"
+          port="$(az containerapp show \
+            --name cpp-instructor --resource-group rg-teacher-assistant-01 \
+            --query properties.configuration.ingress.targetPort --output tsv)"
+          if [ -z "$fqdn" ] || [ "$port" != "3000" ]; then
+            echo "::error::Container App ingress must have a hostname and target port 3000."
+            exit 1
+          fi
           az containerapp update \
             --name cpp-instructor \
             --resource-group rg-teacher-assistant-01 \
             --container-name app \
             --image "$IMAGE" \
+            --set-env-vars "APP_ORIGIN=https://$fqdn" "PORT=3000" \
+              "COPILOT_GITHUB_TOKEN=secretref:copilot-github-token" \
             --output none
           echo "Deployed image: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
