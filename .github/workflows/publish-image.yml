@@ -45,6 +45,7 @@ jobs:
           docker build --platform linux/amd64 \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --tag "$image" .
+          docker run --rm --entrypoint sh "$image" -c 'test -s /etc/ssl/certs/ca-certificates.crt'
           docker run --rm --entrypoint node "$image" --input-type=module \
             -e 'await import("@microsoft/copilot-sdk"); console.log("SDK import succeeded")'
 

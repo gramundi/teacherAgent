@@ -87,6 +87,8 @@ Updating the secret itself requires a revision restart or a new revision to take
 
 If deployment or startup fails, inspect the Container App's **Monitoring > Log stream** in the Azure portal. Select **System** for deployment errors or **Console** for application errors. Do not share token values or sensitive log contents. See [log streaming](https://learn.microsoft.com/en-us/azure/container-apps/log-streaming).
 
+The application image installs system CA certificates for the native Copilot runtime. Without them, the runtime can report `Not authenticated` even when the token is valid; see [microsoft/copilot-sdk#2249](https://github.com/microsoft/copilot-sdk/issues/2249). That message can also have other causes, so verify authentication with a real request after deployment.
+
 **Important:** Do not rerun the sample-image Bicep deployment after deploying the application without first adapting and validating the template. The current template does not configure the application environment variables or preserve the manually managed secret explicitly.
 
 ## Automatic deployment with GitHub Actions
