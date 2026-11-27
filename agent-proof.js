@@ -1,3 +1,4 @@
+// this is just for testing the copilot-sdk no needed anyomre for teh project 
 import { fileURLToPath } from "node:url";
 import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
 

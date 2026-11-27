@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!server.js
+!ui/
+!ui/index.html
+!ui/app.js
+!ui/styles.css

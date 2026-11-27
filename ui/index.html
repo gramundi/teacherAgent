@@ -11,7 +11,7 @@
     <main class="page">
       <header class="header">
         <span class="brand">C++ Instructor</span>
-        <span class="badge">UI prototype</span>
+        <span class="badge">Copilot lesson</span>
       </header>
 
       <section class="intro" aria-labelledby="page-title">
@@ -21,24 +21,27 @@
       </section>
 
       <section class="card" aria-labelledby="search-title">
-        <h2 id="search-title">Find a lesson</h2>
-        <p>Enter a topic such as loops, vectors or classes.</p>
+        <h2 id="search-title">Ask for a lesson</h2>
+        <p>Enter a topic such as loops, vectors or classes. Your topic will be sent to Copilot.</p>
         <form id="lesson-form">
           <label for="topic">C++ topic</label>
           <div class="search-row">
-            <input id="topic" name="topic" type="text" placeholder="e.g. while loops" required>
-            <button type="submit">Search lessons</button>
+            <input id="topic" name="topic" type="text" placeholder="e.g. while loops" maxlength="500" required>
+            <button type="submit">Ask your Virtual Teacher</button>
           </div>
         </form>
         <p id="status" class="status" role="status" aria-live="polite">
-          Prototype only: lesson search is not connected yet.
+          Enter a topic to get an explanation from Copilot.
         </p>
+        <section id="lesson" class="lesson" aria-labelledby="lesson-title" hidden>
+          <h2 id="lesson-title">Your Virtual Teacher's explanation</h2>
+          <div id="lesson-content"></div>
+        </section>
       </section>
 
       <aside class="note">
         <h2>Coming next</h2>
-        <p>Search saved lessons, then request a new lesson when one is not available.</p>
-        <p>New lessons will be saved only after your approval.</p>
+        <p>Saved-lesson search, source verification and approval before saving are not connected yet.</p>
       </aside>
     </main>
   </body>

@@ -7,7 +7,9 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
-    "start": "node agent-proof.js"
+    "start": "node server.js",
+    "proof": "node agent-proof.js",
+    "test": "node --test"
   },
   "dependencies": {
     "@microsoft/copilot-sdk": "2.0.3"
