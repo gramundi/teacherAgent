@@ -2,20 +2,29 @@
 
 ## Run locally
 
-Install Node.js 20.19 or later in the 20.x series, or 22.12 or later, and sign in to Copilot. See the [Copilot SDK getting started guide](https://docs.github.com/en/copilot/how-tos/copilot-sdk/sdk-getting-started).
+Install Node.js 20.19 or later in the 20.x series, or 22.12 or later, and sign in to Copilot. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) for the web-fetch server. See the [Copilot SDK getting started guide](https://docs.github.com/en/copilot/how-tos/copilot-sdk/sdk-getting-started).
 
-In PowerShell, from this folder:
+In PowerShell, from this folder, install the dependencies once:
 
 ```powershell
 npm.cmd install
+uv venv --python 3.12 .venv
+uv pip sync --require-hashes --python .venv\Scripts\python.exe fetch-requirements.txt
+```
+
+Then start the application:
+
+```powershell
 npm.cmd start
 ```
 
-Open http://127.0.0.1:3000, enter a topic, and select **Ask your Virtual Teacher**. The topic is sent to Copilot and the response is displayed in the browser. Press Ctrl+C in the terminal to stop the server. If startup or a request fails, check the terminal for details.
+On macOS or Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe` in the `uv pip sync` command, and use `npm` instead of `npm.cmd`.
+
+Open http://127.0.0.1:3000, enter a topic, and select **Ask your Virtual Teacher**. The application loads the teaching rules and the lesson skill in draft-only mode. It retrieves C++ references from `en.cppreference.com` and requires the answer's URLs to match successfully fetched pages. This does not independently verify that every claim is correct. If sources cannot be retrieved or the skill is not used, the request fails rather than returning an unsourced lesson. Press Ctrl+C in the terminal to stop the server. If startup or a request fails, check the terminal for details.
 
 For a future Container Apps deployment, set `APP_ORIGIN` to the app's exact HTTPS origin (for example `https://your-app.example.com`) and `PORT` to the container ingress target port. The server then listens on the container interface and accepts only that host and browser origin. Cloud mode also requires `COPILOT_GITHUB_TOKEN`, supplied as a secret; it does not fall back to a logged-in user. These settings do not provide user authentication; keep the deployment restricted. Without `APP_ORIGIN`, the server remains local-only and can use local Copilot sign-in.
 
-This step does not search the lesson database, verify sources, or save lessons. Copilot session data may be retained by the local runtime.
+This step does not search or save to the lesson database, run the readability script, request approval, or export HTML. Copilot session data may be retained by the local runtime. Do not enter sensitive information as a topic: the topic is sent to Copilot, and reference requests are sent to the public website.
 
 The original terminal-only example remains available with `npm.cmd run proof`. Run the local tests with `npm.cmd test`.
 

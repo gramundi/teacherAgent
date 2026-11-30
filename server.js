@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+import { CopilotClient, RuntimeConnection, ToolSet } from "@microsoft/copilot-sdk";
 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -52,6 +52,99 @@ export function getCopilotAuth(publicOrigin, env = process.env) {
     throw new Error("COPILOT_GITHUB_TOKEN is required when APP_ORIGIN is set.");
   }
   return token ? { token, useLoggedInUser: false } : undefined;
+}
+
+export function allowLessonPermission(request) {
+  if (request.kind !== "mcp" || request.serverName !== "web-fetch" ||
+      request.toolName !== "web-fetch-fetch" || request.managedApprovalRequired ||
+      typeof request.args?.url !== "string") {
+    return { kind: "reject" };
+  }
+  try {
+    const url = new URL(request.args.url);
+    if (url.protocol === "https:" && url.hostname === "en.cppreference.com" &&
+        !url.port && !url.username && !url.password) {
+      return { kind: "approve-once" };
+    }
+  } catch {
+    // Invalid URLs are rejected below.
+  }
+  return { kind: "reject" };
+}
+
+export async function getSourcedLesson(client, topic) {
+  const [instructions, template] = await Promise.all([
+    readFile(new URL("./.github/copilot-instructions.md", import.meta.url), "utf8"),
+    readFile(new URL("./.github/skills/lesson-producers/assets/lesson-template.md", import.meta.url), "utf8"),
+  ]);
+  const session = await client.createSession({
+    model: "auto",
+    workingDirectory: fileURLToPath(new URL("./.copilot-runtime/", import.meta.url)),
+    enableConfigDiscovery: false,
+    tools: { availableTools: new ToolSet().addBuiltIn("skill").addMcp("web-fetch-fetch") },
+    skills: {
+      enabled: true,
+      directories: [fileURLToPath(new URL("./.github/skills/lesson-producers/", import.meta.url))],
+    },
+    instructions: { skipCustomInstructions: true },
+    systemMessage: { mode: "append", content: instructions },
+    hooks: { enableRepositoryHooks: false },
+    permissions: { onRequest: allowLessonPermission },
+    mcp: {
+      servers: {
+        "web-fetch": {
+          command: process.execPath,
+          args: [fileURLToPath(new URL("./fetch-server.js", import.meta.url))],
+          tools: ["fetch"],
+        },
+      },
+    },
+  });
+  try {
+    const diagnostics = await session.rpc.skills.reload();
+    if (diagnostics.errors.length) throw new Error(`Could not load lesson skill: ${diagnostics.errors.join("; ")}`);
+    const skills = (await session.rpc.skills.list()).skills;
+    if (!skills.some((skill) => skill.name === "produce-quality-Lesson-file" && skill.enabled && skill.source === "custom")) {
+      throw new Error("The lesson skill is not available.");
+    }
+    for (const skill of skills) {
+      if (skill.enabled && skill.name !== "produce-quality-Lesson-file") {
+        await session.rpc.skills.disable({ name: skill.name });
+      }
+    }
+
+    const pending = new Map();
+    const fetched = new Set();
+    session.on((event) => {
+      if (event.type === "tool.execution_start" && event.data.mcpServerName === "web-fetch" &&
+          event.data.mcpToolName === "fetch" && typeof event.data.arguments?.url === "string") {
+        pending.set(event.data.toolCallId, event.data.arguments.url);
+      } else if (event.type === "tool.execution_complete" && pending.has(event.data.toolCallId)) {
+        if (event.data.success) fetched.add(pending.get(event.data.toolCallId));
+        pending.delete(event.data.toolCallId);
+      }
+    });
+    const result = await session.sendAndWait({
+      prompt: `Use the produce-quality-Lesson-file skill in application draft-only mode.
+Find and fetch relevant C++ references from en.cppreference.com. Cite only URLs you successfully fetched.
+If you cannot retrieve a suitable source, explain the failure rather than inventing sources.
+Follow this lesson template:\n${template}\n\nTopic: ${topic}`,
+    }, 120000);
+    const answer = result?.data.content;
+    const invoked = (await session.rpc.skills.getInvoked()).skills;
+    if (!invoked.some((skill) => skill.name === "produce-quality-Lesson-file")) {
+      throw new Error("Copilot did not use the lesson skill.");
+    }
+    const citations = typeof answer === "string"
+      ? (answer.match(/https?:\/\/[^\s<>)\]"']+/g) ?? []).map((url) => url.replace(/[.,;:!?]+$/, ""))
+      : [];
+    if (!citations.length || citations.some((url) => !fetched.has(url))) {
+      throw new Error("Copilot did not return a lesson citing a successfully fetched source.");
+    }
+    return answer;
+  } finally {
+    await session.disconnect();
+  }
 }
 
 export function createApp(getLesson, publicOrigin) {
@@ -145,23 +238,7 @@ async function main() {
     const auth = await client.getAuthStatus();
     if (!auth.isAuthenticated) throw new Error("Copilot is not signed in.");
 
-    const server = createApp(async (topic) => {
-      const session = await client.createSession({
-        model: "auto",
-        tools: { availableTools: [] },
-        skills: { enabled: false },
-        instructions: { skipCustomInstructions: true },
-        hooks: { enableRepositoryHooks: false },
-      });
-      try {
-        const result = await session.sendAndWait({
-          prompt: `Explain this C++ topic in plain English. Include a short example and explain it step by step.\n\nTopic: ${topic}`,
-        }, 120000);
-        return result?.data.content;
-      } finally {
-        await session.disconnect();
-      }
-    }, publicOrigin);
+    const server = createApp((topic) => getSourcedLesson(client, topic), publicOrigin);
 
     server.on("error", async (error) => {
       console.error("Server failed:", error);

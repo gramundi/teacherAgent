@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { runInNewContext } from "node:vm";
-import { createApp, getServerConfig, getCopilotAuth } from "./server.js";
+import { allowLessonPermission, createApp, getServerConfig, getCopilotAuth, getSourcedLesson } from "./server.js";
 
 let server;
 let origin;
@@ -87,6 +87,75 @@ test("cloud mode requires an explicit Copilot token and disables credential fall
   assert.deepEqual(getCopilotAuth("https://app.example.com", { COPILOT_GITHUB_TOKEN: "test-token" }), {
     token: "test-token", useLoggedInUser: false,
   });
+});
+
+test("only permits the configured fetch tool to access the C++ reference host", () => {
+  const request = {
+    kind: "mcp", serverName: "web-fetch", toolName: "web-fetch-fetch",
+    args: { url: "https://en.cppreference.com/w/cpp/language/if" },
+  };
+  assert.deepEqual(allowLessonPermission(request), { kind: "approve-once" });
+  for (const change of [
+    { kind: "shell" },
+    { serverName: "other" },
+    { toolName: "other" },
+    { managedApprovalRequired: true },
+    { args: { url: "http://en.cppreference.com/" } },
+    { args: { url: "https://en.cppreference.com.evil.example/" } },
+    { args: { url: "http://169.254.169.254/" } },
+    { args: { url: "https://user:pass@en.cppreference.com/" } },
+    { args: { url: "not a URL" } },
+  ]) {
+    assert.deepEqual(allowLessonPermission({ ...request, ...change }), { kind: "reject" });
+  }
+});
+
+test("requires the lesson skill and citations from successful fetches", async () => {
+  const source = "https://en.cppreference.com/w/cpp/language/if";
+  let eventHandler;
+  let disconnected = false;
+  let disabled;
+  let options;
+  let success = true;
+  let invoked = true;
+  let answer = `Lesson: ${source}`;
+  const session = {
+    rpc: { skills: {
+      reload: async () => ({ errors: [], warnings: [] }),
+      list: async () => ({ skills: [
+        { name: "produce-quality-Lesson-file", enabled: true, source: "custom" },
+        { name: "unrelated", enabled: true },
+      ] }),
+      disable: async ({ name }) => { disabled = name; },
+      getInvoked: async () => ({ skills: invoked ? [{ name: "produce-quality-Lesson-file" }] : [] }),
+    } },
+    on: (handler) => { eventHandler = handler; },
+    sendAndWait: async () => {
+      eventHandler({ type: "tool.execution_start", data: {
+        toolCallId: "1", mcpServerName: "web-fetch", mcpToolName: "fetch", arguments: { url: source },
+      } });
+      eventHandler({ type: "tool.execution_complete", data: { toolCallId: "1", success } });
+      return { data: { content: answer } };
+    },
+    disconnect: async () => { disconnected = true; },
+  };
+  const client = { createSession: async (config) => { options = config; return session; } };
+  assert.equal(await getSourcedLesson(client, "if statements"), answer);
+  assert.equal(disabled, "unrelated");
+  assert.equal(disconnected, true);
+  assert.deepEqual(options.tools.availableTools.toArray(), ["builtin:skill", "mcp:web-fetch-fetch"]);
+  assert.deepEqual(options.mcp.servers["web-fetch"].tools, ["fetch"]);
+  assert.equal(options.hooks.enableRepositoryHooks, false);
+
+  success = false;
+  disconnected = false;
+  await assert.rejects(getSourcedLesson(client, "if statements"), /successfully fetched source/);
+  assert.equal(disconnected, true);
+  success = true;
+  answer += " https://en.cppreference.com/not-fetched";
+  await assert.rejects(getSourcedLesson(client, "if statements"), /successfully fetched source/);
+  invoked = false;
+  await assert.rejects(getSourcedLesson(client, "if statements"), /did not use the lesson skill/);
 });
 
 test("cloud requests require the configured host and HTTPS origin", async () => {
