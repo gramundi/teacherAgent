@@ -10,7 +10,7 @@ for (const name of ["PATH", "Path", "SYSTEMROOT", "SystemRoot", "WINDIR", "TEMP"
   if (process.env[name]) env[name] = process.env[name];
 }
 const child = spawn(executable, [
-  "--no-readability-js", "--allowed-hosts", "en.cppreference.com",
+  "--no-readability-js", "--allowed-hosts", "en.cppreference.com", "learn.microsoft.com",
 ], { env, stdio: "inherit" });
 child.on("error", (error) => {
   console.error("Could not start web-fetch:", error.message);

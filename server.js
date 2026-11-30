@@ -62,7 +62,7 @@ export function allowLessonPermission(request) {
   }
   try {
     const url = new URL(request.args.url);
-    if (url.protocol === "https:" && url.hostname === "en.cppreference.com" &&
+    if (url.protocol === "https:" && ["en.cppreference.com", "learn.microsoft.com"].includes(url.hostname) &&
         !url.port && !url.username && !url.password) {
       return { kind: "approve-once" };
     }
@@ -126,7 +126,9 @@ export async function getSourcedLesson(client, topic) {
     });
     const result = await session.sendAndWait({
       prompt: `Use the produce-quality-Lesson-file skill in application draft-only mode.
-Find and fetch relevant C++ references from en.cppreference.com. Cite only URLs you successfully fetched.
+Find and fetch relevant C++ references from learn.microsoft.com, starting with
+https://learn.microsoft.com/en-us/cpp/cpp/cpp-language-reference if needed.
+You may also use en.cppreference.com. Cite only URLs you successfully fetched.
 If you cannot retrieve a suitable source, explain the failure rather than inventing sources.
 Follow this lesson template:\n${template}\n\nTopic: ${topic}`,
     }, 120000);

@@ -95,6 +95,9 @@ test("only permits the configured fetch tool to access the C++ reference host", 
     args: { url: "https://en.cppreference.com/w/cpp/language/if" },
   };
   assert.deepEqual(allowLessonPermission(request), { kind: "approve-once" });
+  assert.deepEqual(allowLessonPermission({
+    ...request, args: { url: "https://learn.microsoft.com/en-us/cpp/cpp/while-statement-cpp" },
+  }), { kind: "approve-once" });
   for (const change of [
     { kind: "shell" },
     { serverName: "other" },
@@ -102,6 +105,7 @@ test("only permits the configured fetch tool to access the C++ reference host", 
     { managedApprovalRequired: true },
     { args: { url: "http://en.cppreference.com/" } },
     { args: { url: "https://en.cppreference.com.evil.example/" } },
+    { args: { url: "https://learn.microsoft.com.evil.example/" } },
     { args: { url: "http://169.254.169.254/" } },
     { args: { url: "https://user:pass@en.cppreference.com/" } },
     { args: { url: "not a URL" } },
