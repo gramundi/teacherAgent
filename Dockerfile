@@ -26,6 +26,7 @@ COPY package.json ./
 
 COPY server.js ./
 COPY fetch-server.js ./
+COPY lesson-store.js ./
 COPY ui/ ./ui/
 COPY .github/copilot-instructions.md ./.github/copilot-instructions.md
 COPY .github/skills/lesson-producers/SKILL.md ./.github/skills/lesson-producers/SKILL.md

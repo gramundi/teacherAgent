@@ -1,7 +1,9 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CopilotClient, RuntimeConnection, ToolSet } from "@microsoft/copilot-sdk";
+import { createLessonStore, databaseErrorCode } from "./lesson-store.js";
 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -149,7 +151,7 @@ Follow this lesson template:\n${template}\n\nTopic: ${topic}`,
   }
 }
 
-export function createApp(getLesson, publicOrigin) {
+export function createApp(getLesson, publicOrigin, saveLesson) {
   const publicHost = publicOrigin ? new URL(publicOrigin).host : undefined;
   const server = createServer(async (request, response) => {
     const expectedHost = publicHost ?? `127.0.0.1:${server.address().port}`;
@@ -171,7 +173,7 @@ export function createApp(getLesson, publicOrigin) {
       return;
     }
 
-    if (request.method !== "POST" || request.url !== "/api/lesson") {
+    if (request.method !== "POST" || !["/api/lesson", "/api/lessons"].includes(request.url)) {
       json(response, 404, { error: "Not found." });
       return;
     }
@@ -184,19 +186,21 @@ export function createApp(getLesson, publicOrigin) {
       return;
     }
 
+    const saving = request.url === "/api/lessons";
+    const maxSize = saving ? 262144 : 4096;
     let size = 0;
     const chunks = [];
     try {
       for await (const chunk of request) {
         size += chunk.length;
-        if (size <= 4096) chunks.push(chunk);
+        if (size <= maxSize) chunks.push(chunk);
       }
     } catch (error) {
       console.error("Could not read lesson request:", error);
       if (!response.destroyed) json(response, 400, { error: "Could not read the request." });
       return;
     }
-    if (size > 4096) {
+    if (size > maxSize) {
       json(response, 413, { error: "Request is too large." });
       return;
     }
@@ -213,10 +217,35 @@ export function createApp(getLesson, publicOrigin) {
       return;
     }
 
+    if (saving) {
+      if (body.approved !== true || typeof body.id !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id) ||
+          typeof body.content !== "string" || !body.content.trim() || body.content.length > 50000) {
+        json(response, 400, { error: "Approve a nonempty lesson of at most 50,000 characters." });
+        return;
+      }
+      if (!saveLesson) {
+        json(response, 503, { error: "Lesson saving is not configured." });
+        return;
+      }
+      try {
+        const inserted = await saveLesson({ id: body.id, topic: body.topic.trim(), content: body.content });
+        if (!inserted) {
+          json(response, 409, { error: "This lesson was already saved." });
+          return;
+        }
+        json(response, 201, { saved: true });
+      } catch (error) {
+        console.error("Lesson database save failed:", databaseErrorCode(error));
+        json(response, 503, { error: "Could not save the lesson. Check the server terminal for details." });
+      }
+      return;
+    }
+
     try {
       const answer = await getLesson(body.topic.trim());
       if (typeof answer !== "string" || !answer.trim()) throw new Error("Copilot returned no response.");
-      json(response, 200, { answer });
+      json(response, 200, { answer, draftId: randomUUID() });
     } catch (error) {
       console.error("Copilot request failed:", error);
       json(response, 502, { error: "Copilot could not complete the request. Check the server terminal for details." });
@@ -228,6 +257,7 @@ export function createApp(getLesson, publicOrigin) {
 async function main() {
   const { port, host, publicOrigin } = getServerConfig();
   const github = getCopilotAuth(publicOrigin);
+  const store = process.env.DATABASE_URL === undefined ? undefined : createLessonStore(process.env.DATABASE_URL);
   const client = new CopilotClient({
     mode: "coding-agent",
     github,
@@ -235,17 +265,31 @@ async function main() {
       baseDirectory: fileURLToPath(new URL(".copilot-runtime/", import.meta.url)),
     }),
   });
+  async function stop() {
+    if (store) {
+      try {
+        await store.close();
+      } catch (error) {
+        console.error("Lesson database cleanup failed:", databaseErrorCode(error));
+        process.exitCode = 1;
+      }
+    }
+    const errors = await client.stop();
+    if (errors.length) {
+      console.error("Copilot cleanup errors:", errors);
+      process.exitCode = 1;
+    }
+  }
   try {
     await client.start();
     const auth = await client.getAuthStatus();
     if (!auth.isAuthenticated) throw new Error("Copilot is not signed in.");
 
-    const server = createApp((topic) => getSourcedLesson(client, topic), publicOrigin);
+    const server = createApp((topic) => getSourcedLesson(client, topic), publicOrigin, store?.save);
 
     server.on("error", async (error) => {
       console.error("Server failed:", error);
-      const errors = await client.stop();
-      if (errors.length) console.error("Copilot cleanup errors:", errors);
+      await stop();
       process.exitCode = 1;
     });
     server.listen(port, host, () => {
@@ -256,19 +300,14 @@ async function main() {
       if (shuttingDown) return;
       shuttingDown = true;
       server.close(async () => {
-        const errors = await client.stop();
-        if (errors.length) {
-          console.error("Copilot cleanup errors:", errors);
-          process.exitCode = 1;
-        }
+        await stop();
       });
     };
     process.once("SIGINT", shutdown);
     process.once("SIGTERM", shutdown);
   } catch (error) {
     console.error("Could not start Copilot:", error);
-    const errors = await client.stop();
-    if (errors.length) console.error("Copilot cleanup errors:", errors);
+    await stop();
     process.exitCode = 1;
   }
 }

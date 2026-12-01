@@ -34,14 +34,21 @@
           Enter a topic to get an explanation from Copilot.
         </p>
         <section id="lesson" class="lesson" aria-labelledby="lesson-title" hidden>
-          <h2 id="lesson-title">Your Virtual Teacher's explanation</h2>
-          <div id="lesson-content"></div>
+          <h2 id="lesson-title">Review your lesson</h2>
+          <p>Edit the draft before approving it. Your edits are not automatically verified.</p>
+          <label for="lesson-content">Lesson draft</label>
+          <textarea id="lesson-content" rows="18" maxlength="50000"></textarea>
+          <div class="lesson-actions">
+            <button id="save-lesson" type="button">Approve &amp; Save</button>
+            <button id="discard-lesson" type="button">Discard</button>
+          </div>
+          <p id="save-status" class="status" role="status" aria-live="polite"></p>
         </section>
       </section>
 
       <aside class="note">
         <h2>Coming next</h2>
-        <p>Saved-lesson search, source verification and approval before saving are not connected yet.</p>
+        <p>Saved-lesson search and automatic verification of your edits are not connected yet.</p>
       </aside>
     </main>
   </body>

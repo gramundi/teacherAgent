@@ -65,13 +65,14 @@ p { line-height: 1.6; }
 label { display: block; margin: 1.5rem 0 0.5rem; font-weight: 650; }
 .search-row { display: flex; gap: 0.75rem; }
 
-input, button {
+input, textarea, button {
   font: inherit;
   border-radius: 8px;
   padding: 0.8rem 1rem;
 }
 
 input { flex: 1; min-width: 0; border: 1px solid #aebbd0; }
+textarea { width: 100%; resize: vertical; border: 1px solid #aebbd0; line-height: 1.6; }
 button {
   border: 1px solid #3159a5;
   background: #3159a5;
@@ -82,10 +83,10 @@ button {
 
 button:hover { background: #254681; }
 button:disabled { opacity: 0.65; cursor: wait; }
-input:focus-visible, button:focus-visible { outline: 3px solid #8eaff2; outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid #8eaff2; outline-offset: 2px; }
 .status { margin: 1.25rem 0 0; color: #344f82 !important; }
 .lesson { margin-top: 1.5rem; border-top: 1px solid #dfe6f2; padding-top: 1.5rem; }
-.lesson div { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.lesson-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.75rem; }
 .note { margin-top: 1.25rem; background: #edf3fd; }
 .note p { margin-bottom: 0; }
 

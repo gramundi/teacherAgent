@@ -3,6 +3,7 @@
 !package-lock.json
 !fetch-requirements.txt
 !fetch-server.js
+!lesson-store.js
 !server.js
 !ui/
 !ui/index.html

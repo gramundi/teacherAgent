@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { runInNewContext } from "node:vm";
+import pg from "pg";
 import { allowLessonPermission, createApp, getServerConfig, getCopilotAuth, getSourcedLesson } from "./server.js";
+import { createLessonStore, databaseErrorCode } from "./lesson-store.js";
 
 let server;
 let origin;
@@ -37,7 +39,9 @@ test("serves the UI and sends a trimmed topic to the agent", async () => {
   assert.match(await page.text(), /id="lesson-form"/);
   const response = await post(JSON.stringify({ topic: "  while loops  " }));
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { answer: "Explanation: while loops" });
+  const result = await response.json();
+  assert.equal(result.answer, "Explanation: while loops");
+  assert.match(result.draftId, /^[0-9a-f-]{36}$/);
   assert.equal(received.at(-1), "while loops");
 });
 
@@ -87,6 +91,80 @@ test("cloud mode requires an explicit Copilot token and disables credential fall
   assert.deepEqual(getCopilotAuth("https://app.example.com", { COPILOT_GITHUB_TOKEN: "test-token" }), {
     token: "test-token", useLoggedInUser: false,
   });
+});
+
+test("validates the database connection without revealing credentials", () => {
+  for (const url of ["", "not-a-url", "http://secret@example.com/db", "postgres://user:secret@evil.example/db"]) {
+    assert.throws(() => createLessonStore(url), (error) =>
+      error.message.includes("DATABASE_URL") && !error.message.includes("secret"));
+  }
+  assert.equal(databaseErrorCode({ code: "28P01" }), "28P01");
+  assert.equal(databaseErrorCode({ message: "private details" }), "unknown error");
+});
+
+test("stores approved edits with parameterized queries and avoids duplicate inserts", async () => {
+  const originalQuery = pg.Pool.prototype.query;
+  const originalEnd = pg.Pool.prototype.end;
+  const queries = [];
+  let connectionString;
+  pg.Pool.prototype.query = async function (sql, params) {
+    connectionString = this.options.connectionString;
+    queries.push({ sql, params });
+    return { rowCount: queries.length === 2 ? 1 : 0 };
+  };
+  pg.Pool.prototype.end = async () => {};
+  const store = createLessonStore("postgresql://user:password@project.neon.tech/db?sslmode=require");
+  try {
+    const lesson = { id: "550e8400-e29b-41d4-a716-446655440000", topic: "loops'; DROP TABLE x;", content: "My edited lesson" };
+    assert.equal(await store.save(lesson), true);
+    assert.equal(await store.save(lesson), false);
+    assert.equal(queries.filter((query) => query.sql.startsWith("CREATE TABLE")).length, 1);
+    assert.deepEqual(queries[1].params, [lesson.id, lesson.topic, lesson.content]);
+    assert.ok(!queries[1].sql.includes(lesson.topic));
+    assert.match(connectionString, /sslmode=verify-full/);
+  } finally {
+    await store.close();
+    pg.Pool.prototype.query = originalQuery;
+    pg.Pool.prototype.end = originalEnd;
+  }
+});
+
+test("saves only approved lesson submissions and reports failures", async () => {
+  const saved = [];
+  let shouldFail = false;
+  const app = createApp(async () => "draft", undefined, async (lesson) => {
+    if (shouldFail) throw new Error("private database details");
+    if (saved.some((item) => item.id === lesson.id)) return false;
+    saved.push(lesson);
+    return true;
+  });
+  await new Promise((resolve) => app.listen(0, "127.0.0.1", resolve));
+  const appOrigin = `http://127.0.0.1:${app.address().port}`;
+  const send = (path, body, requestOrigin = appOrigin) => fetch(`${appOrigin}${path}`, {
+    method: "POST",
+    headers: { Origin: requestOrigin, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  try {
+    const draftResponse = await send("/api/lesson", { topic: " loops " });
+    const { draftId } = await draftResponse.json();
+    assert.equal(saved.length, 0);
+    const approved = { id: draftId, topic: " loops ", content: "Edited lesson", approved: true };
+    assert.equal((await send("/api/lessons", { ...approved, approved: false })).status, 400);
+    assert.equal((await send("/api/lessons", { ...approved, content: "  " })).status, 400);
+    assert.equal((await send("/api/lessons", { ...approved, content: "x".repeat(50001) })).status, 400);
+    assert.equal((await send("/api/lessons", approved, "http://evil.example")).status, 403);
+    assert.equal(saved.length, 0);
+    assert.equal((await send("/api/lessons", approved)).status, 201);
+    assert.deepEqual(saved, [{ id: draftId, topic: "loops", content: "Edited lesson" }]);
+    assert.equal((await send("/api/lessons", approved)).status, 409);
+    shouldFail = true;
+    const failed = await send("/api/lessons", { ...approved, id: "550e8400-e29b-41d4-a716-446655440000" });
+    assert.equal(failed.status, 503);
+    assert.doesNotMatch(JSON.stringify(await failed.json()), /private database details/);
+  } finally {
+    await new Promise((resolve, reject) => app.close((error) => error ? reject(error) : resolve()));
+  }
 });
 
 test("only permits the configured fetch tool to access the C++ reference host", () => {
@@ -193,10 +271,16 @@ test("cloud requests require the configured host and HTTPS origin", async () => 
   }
 });
 
-test("UI displays agent output as text and reports request failures", async () => {
+test("UI saves only after approval and preserves edited text on save failure", async () => {
   const source = await readFile(new URL("./ui/app.js", import.meta.url), "utf8");
+  const html = await readFile(new URL("./ui/index.html", import.meta.url), "utf8");
+  assert.match(html, /id="save-lesson"[\s\S]*id="save-status"[^>]*role="status"/);
   let submit;
+  let save;
+  let discard;
   const button = { disabled: false };
+  const saveButton = { disabled: false, addEventListener: (event, handler) => { save = handler; } };
+  const discardButton = { disabled: false, addEventListener: (event, handler) => { discard = handler; } };
   const form = {
     querySelector: () => button,
     addEventListener: (event, handler) => { submit = handler; },
@@ -206,16 +290,25 @@ test("UI displays agent output as text and reports request failures", async () =
     "#status": { textContent: "" },
     "#topic": { value: " loops " },
     "#lesson": { hidden: true },
-    "#lesson-content": { textContent: "" },
+    "#lesson-content": { value: "", disabled: false },
+    "#save-lesson": saveButton,
+    "#discard-lesson": discardButton,
+    "#save-status": { textContent: "" },
   };
-  let fail = false;
+  let saveFail = false;
+  let savedPayload;
   const fetchMock = async (url, options) => {
-    assert.equal(url, "/api/lesson");
-    assert.deepEqual(JSON.parse(options.body), { topic: "loops" });
-    assert.equal(button.disabled, true);
-    return fail
-      ? { ok: false, json: async () => ({ error: "Agent unavailable" }) }
-      : { ok: true, json: async () => ({ answer: "<script>not HTML</script>" }) };
+    if (url === "/api/lesson") {
+      assert.deepEqual(JSON.parse(options.body), { topic: "loops" });
+      assert.equal(button.disabled, true);
+      return { ok: true, json: async () => ({ answer: "<script>not HTML</script>", draftId: "draft-id" }) };
+    }
+    assert.equal(url, "/api/lessons");
+    assert.equal(elements["#save-status"].textContent, "Saving approved lesson...");
+    savedPayload = JSON.parse(options.body);
+    return saveFail
+      ? { ok: false, status: 503, json: async () => ({ error: "Database unavailable" }) }
+      : { ok: true, status: 201, json: async () => ({ saved: true }) };
   };
   runInNewContext(source, {
     document: { querySelector: (selector) => elements[selector] },
@@ -223,13 +316,31 @@ test("UI displays agent output as text and reports request failures", async () =
   });
 
   await submit({ preventDefault() {} });
-  assert.equal(elements["#lesson-content"].textContent, "<script>not HTML</script>");
+  assert.equal(elements["#lesson-content"].value, "<script>not HTML</script>");
   assert.equal(elements["#lesson"].hidden, false);
   assert.equal(button.disabled, false);
+  assert.equal(savedPayload, undefined);
 
-  fail = true;
-  await submit({ preventDefault() {} });
-  assert.match(elements["#status"].textContent, /Agent unavailable/);
+  elements["#lesson-content"].value = " ";
+  await save();
+  assert.match(elements["#save-status"].textContent, /Enter a lesson/);
+  assert.equal(savedPayload, undefined);
+
+  elements["#lesson-content"].value = "My edited lesson";
+  saveFail = true;
+  await save();
+  assert.match(elements["#save-status"].textContent, /Database unavailable/);
+  assert.equal(elements["#lesson-content"].value, "My edited lesson");
+  assert.equal(elements["#lesson-content"].disabled, false);
+  assert.deepEqual(savedPayload, { id: "draft-id", topic: "loops", content: "My edited lesson", approved: true });
+
+  saveFail = false;
+  await save();
+  assert.match(elements["#save-status"].textContent, /saved/);
+  assert.equal(saveButton.disabled, true);
+  assert.equal(elements["#lesson-content"].disabled, true);
+  discard();
   assert.equal(elements["#lesson"].hidden, true);
+  assert.equal(elements["#save-status"].textContent, "");
   assert.equal(button.disabled, false);
 });

@@ -24,7 +24,25 @@ Open http://127.0.0.1:3000, enter a topic, and select **Ask your Virtual Teacher
 
 For a future Container Apps deployment, set `APP_ORIGIN` to the app's exact HTTPS origin (for example `https://your-app.example.com`) and `PORT` to the container ingress target port. The server then listens on the container interface and accepts only that host and browser origin. Cloud mode also requires `COPILOT_GITHUB_TOKEN`, supplied as a secret; it does not fall back to a logged-in user. These settings do not provide user authentication; keep the deployment restricted. Without `APP_ORIGIN`, the server remains local-only and can use local Copilot sign-in.
 
-This step does not search or save to the lesson database, run the readability script, request approval, or export HTML. Copilot session data may be retained by the local runtime. Do not enter sensitive information as a topic: the topic is sent to Copilot, and reference requests are sent to the public website.
+The draft can be edited before selecting **Approve & Save**. Saving requires the Neon configuration below; otherwise it reports that saving is not configured. Edits are not automatically verified. The app does not search saved lessons, run the readability script, or export HTML. Copilot session data may be retained by the local runtime. Do not enter sensitive information as a topic: the topic is sent to Copilot, and reference requests are sent to the public website.
+
+## Save approved lessons to Neon
+
+Create a Neon project on the free plan and obtain its pooled connection string from **Connect**. It contains a password: never put it in source control, chat, logs, or command-line arguments. See [Neon connection instructions](https://neon.com/docs/connect/connect-from-any-app). Approved lesson content is stored by Neon; do not save sensitive content unless you are comfortable sending it to that provider.
+
+For local use, in the same PowerShell window where you will run the app, enter the connection string at the masked prompt:
+
+```powershell
+$secret = Read-Host "Neon connection string" -AsSecureString
+$env:DATABASE_URL = [System.Net.NetworkCredential]::new("", $secret).Password
+npm.cmd start
+```
+
+After stopping the app, run `Remove-Item Env:\DATABASE_URL` to remove it from that PowerShell process. The application creates the `approved_lessons` table when the first lesson is saved. Its database role must be allowed to create the table and insert rows. Connections use certificate and hostname verification. Without `DATABASE_URL`, lesson generation still works, but saving is unavailable.
+
+For Azure, add the connection string as a Container App secret named `neon-database-url` in **Security > Secrets**. Then add an environment variable named `DATABASE_URL` to the `app` container, with its type set to **Secret reference** and value `neon-database-url`. Save the new revision. Do not remove the existing Copilot secret or environment variables. See [Azure secrets](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets) and [environment variables](https://learn.microsoft.com/en-us/azure/container-apps/environment-variables).
+
+After deploying the updated image, generate a non-sensitive lesson, edit it and select **Approve & Save**. In the Neon SQL Editor, check the `approved_lessons` table to confirm it was stored. The app has no user authentication; continue restricting access. Anyone with access to the app can submit approved lessons.
 
 The original terminal-only example remains available with `npm.cmd run proof`. Run the local tests with `npm.cmd test`.
 
